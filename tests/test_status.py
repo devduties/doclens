@@ -1,9 +1,11 @@
 import json
 from urllib.parse import parse_qs, urlsplit
+from unittest.mock import patch
 from uuid import uuid4
 
 import boto3
 import pytest
+from botocore.exceptions import NoCredentialsError
 from moto import mock_aws
 
 from lambdas.status.handler import lambda_handler
@@ -80,3 +82,17 @@ def test_status_returns_public_fields_and_signs_completed_result(table, status, 
         assert query["X-Amz-Expires"] == ["3600"]
         assert query["X-Amz-Signature"]
     assert body == public
+
+
+def test_signing_failure_returns_generic_error(table):
+    job_id = str(uuid4())
+    table.put_item(Item={
+        "job_id": job_id, "status": "DONE", "tone": "executive",
+        "created_at": "2026-11-11T00:00:00+00:00",
+        "updated_at": "2026-11-11T00:01:00+00:00",
+        "result_key": f"summaries/{job_id}.txt",
+    })
+    with patch("lambdas.status.handler.boto3.client") as client:
+        client.return_value.generate_presigned_url.side_effect = NoCredentialsError()
+        assert get_status(job_id) == (503, {"error": "service unavailable"})
+        client.return_value.generate_presigned_url.assert_called_once()

@@ -200,4 +200,5 @@ class DocLensStack(Stack):
         usage_plan.apply_removal_policy(RemovalPolicy.DESTROY)
         usage_plan.add_api_stage(stage=self.api.deployment_stage)
         usage_plan.add_api_key(api_key)
+        CfnOutput(self, "UploadBucketName", value=self.upload_bucket.bucket_name)
         CfnOutput(self, "JobsApiKeyId", value=api_key.key_id)

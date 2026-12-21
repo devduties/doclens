@@ -62,6 +62,7 @@ def test_submit(aws, tone):
         {"s3_key": "uploads/document.txt"},
         {**REQUEST, "s3_key": ""},
         {**REQUEST, "s3_key": 42},
+        {**REQUEST, "s3_key": "uploads/\ud800.txt"},
         {**REQUEST, "s3_key": "document.txt"},
         {**REQUEST, "s3_key": "uploads/" + "a" * 1017},
         {**REQUEST, "tone": "formal"},

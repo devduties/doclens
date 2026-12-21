@@ -108,7 +108,9 @@ def _summarize_job(message, job_id, retry_count, table, s3, bedrock):
     if not summary:
         _finish_job(table, job_id, retry_count, "FAILED", "error", "Bedrock returned no summary")
         return
-    result_key = f"summaries/{job_id}.txt"
+    # Only the attempt that wins the DynamoDB update publishes its object.
+    suffix = f"-retry-{retry_count}" if retry_count else ""
+    result_key = f"summaries/{job_id}{suffix}.txt"
     s3.put_object(
         Bucket=os.environ["RESULTS_BUCKET"],
         Key=result_key,

@@ -155,3 +155,50 @@ def test_exhausted_retries_mark_job_failed_and_report_message(aws, failure):
     assert item["status"] == "FAILED"
     assert item["retry_count"] == 2
     assert item["error"] == f"Retries exhausted: {reason}"
+
+
+def test_late_worker_cannot_replace_completed_retry_summary(aws):
+    table, s3, bedrock = aws
+
+    def overlapping_calls(**kwargs):
+        if bedrock.converse.call_count == 1:
+            assert run(record(receive_count=2)) == []
+            text = "Stale summary"
+        else:
+            text = "Winning summary"
+        return {"output": {"message": {"content": [{"text": text}]}}}
+
+    bedrock.converse.side_effect = overlapping_calls
+    assert run(record()) == []
+
+    item = table.get_item(Key={"job_id": "job-1"})["Item"]
+    assert item["status"] == "DONE"
+    assert item["retry_count"] == 1
+    result = s3.get_object(Bucket="doclens-results", Key=item["result_key"])
+    assert result["Body"].read() == b"Winning summary"
+
+
+def test_empty_model_output_fails_without_publishing(aws):
+    table, s3, bedrock = aws
+    bedrock.converse.return_value = {"output": {"message": {"content": [{"text": "  "}]}}}
+    assert run(record()) == []
+    item = table.get_item(Key={"job_id": "job-1"})["Item"]
+    assert item["status"] == "FAILED"
+    assert "result_key" not in item
+    assert s3.list_objects_v2(Bucket="doclens-results")["KeyCount"] == 0
+
+
+def test_failed_result_write_can_recover(aws):
+    table, s3, _ = aws
+    s3.delete_bucket(Bucket="doclens-results")
+    assert run(record()) == [{"itemIdentifier": "job-1"}]
+    item = table.get_item(Key={"job_id": "job-1"})["Item"]
+    assert item["status"] == "PROCESSING"
+    assert "result_key" not in item
+
+    s3.create_bucket(Bucket="doclens-results")
+    assert run(record(receive_count=2)) == []
+    item = table.get_item(Key={"job_id": "job-1"})["Item"]
+    assert item["status"] == "DONE"
+    result = s3.get_object(Bucket="doclens-results", Key=item["result_key"])
+    assert result["Body"].read() == b"Summary"
